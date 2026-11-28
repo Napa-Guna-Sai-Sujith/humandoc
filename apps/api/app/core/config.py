@@ -119,7 +119,11 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+        for required in ("https://humandoc.vercel.app", "http://localhost:3000"):
+            if required not in origins:
+                origins.append(required)
+        return origins
 
     @property
     def tiers(self) -> dict[str, dict]:

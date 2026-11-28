@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { extractDocxText, extractRtfText } from "@/lib/extract-word";
 import { getSession } from "@/lib/session";
 
 export const maxDuration = 60; // Allow 60s for PDF parsing if needed
@@ -45,13 +46,27 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Fast-path RTF / HTML-as-.doc so legacy Web/WordPad .doc uploads extract without backend wait
-    if (ext === "doc") {
+    // Fast-path .docx and RTF / HTML-as-.doc in-process (zero Render cold-start or proxy timeout)
+    if (ext === "docx" || ext === "doc") {
       const rawBuf = new Uint8Array(await file.arrayBuffer());
       const head = new TextDecoder("latin1").decode(rawBuf.subarray(0, 512)).trimStart();
-      if (head.toLowerCase().startsWith("<!doctype html") || head.toLowerCase().startsWith("<html")) {
+      let extracted = "";
+
+      if (rawBuf.length >= 4 && rawBuf[0] === 0x50 && rawBuf[1] === 0x4b) {
+        try {
+          extracted = extractDocxText(rawBuf);
+        } catch (docxErr) {
+          console.warn("[drillbit/extract] In-process DOCX parse failed, trying backend:", docxErr);
+        }
+      } else if (head.startsWith("{\\rtf")) {
+        try {
+          extracted = extractRtfText(rawBuf);
+        } catch (rtfErr) {
+          console.warn("[drillbit/extract] In-process RTF parse failed, trying backend:", rtfErr);
+        }
+      } else if (head.toLowerCase().startsWith("<!doctype html") || head.toLowerCase().startsWith("<html")) {
         const htmlRaw = new TextDecoder("utf-8", { fatal: false }).decode(rawBuf);
-        const text = htmlRaw
+        extracted = htmlRaw
           .replace(/<(script|style|head|xml)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
           .replace(/<\/?(?:p|div|br|tr|h[1-6]|li)\b[^>]*>/gi, "\n")
           .replace(/<[^>]+>/g, " ")
@@ -62,7 +77,10 @@ export async function POST(req: NextRequest) {
           .replace(/[ \t]+/g, " ")
           .replace(/\n{3,}/g, "\n\n")
           .trim();
-        const words = text ? text.split(/\s+/).length : 0;
+      }
+
+      if (extracted) {
+        const words = extracted.split(/\s+/).filter(Boolean).length;
         const pages = Math.max(1, Math.ceil(words / 350));
         if (words > 0) {
           if (pages > 100) {
@@ -71,7 +89,14 @@ export async function POST(req: NextRequest) {
               { status: 400 },
             );
           }
-          return NextResponse.json({ ok: true, filename, pages, wordCount: words, characterCount: text.length, text });
+          return NextResponse.json({
+            ok: true,
+            filename,
+            pages,
+            wordCount: words,
+            characterCount: extracted.length,
+            text: extracted,
+          });
         }
       }
     }

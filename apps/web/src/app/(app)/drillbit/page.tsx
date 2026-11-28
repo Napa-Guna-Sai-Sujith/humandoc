@@ -239,13 +239,13 @@ export default function DrillbitPlagiarismPage() {
           method: "POST",
           body: formData,
         });
-        if (res.status === 413 || !res.ok) {
-          // If Vercel edge proxy rejected it, retry directly with the backend
+        if (res.status === 413 || res.status >= 500) {
+          // If Vercel edge proxy rejected or timed out, retry directly with the backend
           const retryRes = await fetch(`${backendDirect}/drillbit/extract`, {
             method: "POST",
             body: formData,
           }).catch(() => null);
-          if (retryRes && retryRes.ok) {
+          if (retryRes && (retryRes.ok || retryRes.status < 500)) {
             res = retryRes;
           }
         }
