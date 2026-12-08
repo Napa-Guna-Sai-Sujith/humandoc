@@ -598,39 +598,41 @@ export default function AdminPage() {
                             {user.verified ? "Verified" : "Unverified"}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                           {formatDateTime(user.created_at)}
                         </TableCell>
-                        <TableCell className="text-right space-x-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 gap-1 px-2 text-xs"
-                            onClick={() => openPlanModal(user)}
-                            title="Assign Plan & Quota"
-                          >
-                            <CreditCard className="h-3.5 w-3.5 text-primary" />
-                            Plan
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 gap-1 px-2 text-xs"
-                            onClick={() => openEditModal(user)}
-                            title="Edit User Details & Password"
-                          >
-                            <Edit className="h-3.5 w-3.5" />
-                            Edit
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 px-2 text-xs text-destructive hover:bg-destructive/10"
-                            onClick={() => setDeleteUserTarget(user)}
-                            title="Delete User"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                        <TableCell className="text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1 px-2.5 text-xs shrink-0"
+                              onClick={() => openPlanModal(user)}
+                              title="Assign Plan & Quota"
+                            >
+                              <CreditCard className="h-3.5 w-3.5 text-primary" />
+                              Plan
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1 px-2.5 text-xs shrink-0"
+                              onClick={() => openEditModal(user)}
+                              title="Edit User Details & Password"
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 shrink-0"
+                              onClick={() => setDeleteUserTarget(user)}
+                              title="Delete User"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
