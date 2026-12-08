@@ -10,7 +10,7 @@ from app.auth_deps import AdminUser, DbSession, parse_uuid, require_csrf
 from app.core.config import settings
 from app.core.security import hash_password
 from app.core.storage import delete, delete_prefix
-from app.models import AuditLog, Job, Subscription, User
+from app.models import AuditLog, Job, Subscription, Upload, User
 from app.routers.jobs import job_to_dict
 from app.services import usage as usage_service
 from app.workers.tasks import start_job
@@ -34,20 +34,89 @@ async def stats(db: DbSession, _admin: AdminUser) -> dict:
     }
 
 
+_PLAN_LIMITS: dict[str, tuple[int, int]] = {
+    "free": (10, 2),
+    "starter": (30, 15),
+    "pro": (60, 50),
+    "studio": (100, 200),
+    "enterprise": (100, 10000),
+}
+
+
 @router.get("/users")
 async def users(db: DbSession, _admin: AdminUser, limit: int = 100, offset: int = 0) -> dict:
-    rows = await db.scalars(
-        select(User).order_by(User.created_at.desc()).limit(min(limit, 200)).offset(max(offset, 0))
+    user_rows = list(
+        await db.scalars(
+            select(User).order_by(User.created_at.desc()).limit(min(limit, 200)).offset(max(offset, 0))
+        )
     )
+    user_ids = [u.id for u in user_rows]
+    now = dt.datetime.now(dt.UTC)
+    period_prefix = now.strftime("%Y-%m")
+    period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    # Bulk fetch HD Plagiarism (drillbit.checked) audit logs & monthly uploads for all users in page
+    drillbit_by_user: dict[str, list[AuditLog]] = {}
+    job_uploads_by_user: dict[str, int] = {}
+    if user_ids:
+        logs = await db.scalars(
+            select(AuditLog)
+            .where(AuditLog.user_id.in_(user_ids), AuditLog.action == "drillbit.checked")
+            .order_by(AuditLog.created_at.desc())
+        )
+        for entry in logs:
+            if entry.user_id:
+                drillbit_by_user.setdefault(str(entry.user_id), []).append(entry)
+
+        upload_rows = await db.execute(
+            select(Upload.user_id, func.count(Upload.id))
+            .where(Upload.user_id.in_(user_ids), Upload.created_at >= period_start)
+            .group_by(Upload.user_id)
+        )
+        for uid, cnt in upload_rows:
+            job_uploads_by_user[str(uid)] = int(cnt or 0)
+
     out = []
-    for user in rows:
+    for user in user_rows:
+        uid_str = str(user.id)
         used = await usage_service.pages_used(db, user.id)
         sub = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
-        tier = sub.tier if sub else "free"
-        pages_per_month = sub.pages_per_month if sub else settings.tier_free_pages
+        tier = (sub.tier if sub and sub.status == "active" else "free").lower()
+        pages_per_month = sub.pages_per_month if sub and sub.status == "active" else settings.tier_free_pages
+        if user.role == "admin" or pages_per_month >= 10000:
+            max_check_pages, max_uploads = 100, 10000
+        else:
+            max_check_pages, max_uploads = _PLAN_LIMITS.get(tier, (10, 2))
+
+        user_logs = drillbit_by_user.get(uid_str, [])
+        checks_this_month = 0
+        pages_checked_month = 0
+        words_checked_month = 0
+        recent_checks = []
+        for idx, entry in enumerate(user_logs):
+            meta = entry.meta if isinstance(entry.meta, dict) else {}
+            p_cnt = int(meta.get("pages") or 0)
+            w_cnt = int(meta.get("words") or 0)
+            if entry.created_at and entry.created_at.strftime("%Y-%m") == period_prefix:
+                checks_this_month += 1
+                pages_checked_month += p_cnt
+                words_checked_month += w_cnt
+            if idx < 10:
+                recent_checks.append(
+                    {
+                        "title": str(meta.get("title") or "Untitled Document"),
+                        "pages": p_cnt,
+                        "words": w_cnt,
+                        "similarity_score": meta.get("similarityScore"),
+                        "ai_score": meta.get("aiScore"),
+                        "created_at": entry.created_at.isoformat() if entry.created_at else None,
+                    }
+                )
+
+        uploads_used = job_uploads_by_user.get(uid_str, 0) + checks_this_month
         out.append(
             {
-                "id": str(user.id),
+                "id": uid_str,
                 "email": user.email,
                 "name": user.name,
                 "role": user.role,
@@ -59,6 +128,17 @@ async def users(db: DbSession, _admin: AdminUser, limit: int = 100, offset: int 
                 "sub_status": sub.status if sub else "active",
                 "current_period_end": sub.current_period_end.isoformat() if sub and sub.current_period_end else None,
                 "created_at": user.created_at,
+                "hd_plagiarism": {
+                    "checks_this_month": checks_this_month,
+                    "checks_total": len(user_logs),
+                    "pages_checked_this_month": pages_checked_month,
+                    "words_checked_this_month": words_checked_month,
+                    "uploads_used": uploads_used,
+                    "max_uploads": max_uploads,
+                    "uploads_remaining": max(0, max_uploads - uploads_used),
+                    "max_check_pages": max_check_pages,
+                    "recent_checks": recent_checks,
+                },
             }
         )
     return {"users": out}

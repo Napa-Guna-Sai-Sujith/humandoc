@@ -17,6 +17,7 @@ import {
   Phone,
   Play,
   RotateCcw,
+  ScanSearch,
   ShieldCheck,
   Sliders,
   Trash2,
@@ -40,6 +41,27 @@ import { formatDateTime } from "@/lib/utils";
 
 type Stats = { users: number; jobs: number; jobs_done: number; pages_processed: number; tokens_processed: number };
 
+type HdPlagiarismCheck = {
+  title: string;
+  pages: number;
+  words: number;
+  similarity_score?: number | null;
+  ai_score?: number | null;
+  created_at: string | null;
+};
+
+type HdPlagiarismInfo = {
+  checks_this_month: number;
+  checks_total: number;
+  pages_checked_this_month: number;
+  words_checked_this_month: number;
+  uploads_used: number;
+  max_uploads: number;
+  uploads_remaining: number;
+  max_check_pages: number;
+  recent_checks: HdPlagiarismCheck[];
+};
+
 type AdminUser = {
   id: string;
   email: string;
@@ -53,6 +75,7 @@ type AdminUser = {
   sub_status: string;
   current_period_end: string | null;
   created_at: string;
+  hd_plagiarism?: HdPlagiarismInfo;
 };
 
 type AdminJob = Job & {
@@ -91,6 +114,7 @@ export default function AdminPage() {
   const [editUser, setEditUser] = React.useState<AdminUser | null>(null);
   const [deleteUserTarget, setDeleteUserTarget] = React.useState<AdminUser | null>(null);
   const [deleteJobTarget, setDeleteJobTarget] = React.useState<AdminJob | null>(null);
+  const [hdUserTarget, setHdUserTarget] = React.useState<AdminUser | null>(null);
   const [alertRequestTarget, setAlertRequestTarget] = React.useState<{
     user: AdminUser | null;
     requests: Audit[];
@@ -463,6 +487,7 @@ export default function AdminPage() {
                     <TableHead>User / Email</TableHead>
                     <TableHead>Plan / Tier</TableHead>
                     <TableHead>Pages Used / Allowance</TableHead>
+                    <TableHead>HD Plagiarism</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Verified</TableHead>
                     <TableHead>Joined</TableHead>
@@ -520,6 +545,50 @@ export default function AdminPage() {
                           </div>
                           <Progress value={usagePct} className="mt-1 h-1.5" />
                           <p className="mt-0.5 text-[10px] text-muted-foreground">{user.pages_remaining} pages left</p>
+                        </TableCell>
+                        <TableCell className="min-w-[175px]">
+                          {user.hd_plagiarism ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-medium">
+                                  {user.hd_plagiarism.checks_this_month} check
+                                  {user.hd_plagiarism.checks_this_month === 1 ? "" : "s"}
+                                  <span className="text-muted-foreground font-normal">
+                                    {" "}({user.hd_plagiarism.checks_total} total)
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setHdUserTarget(user)}
+                                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted"
+                                  title="View HD Plagiarism Credentials & History"
+                                >
+                                  <ScanSearch className="h-3 w-3 text-primary" />
+                                  Details
+                                </button>
+                              </div>
+                              <p className="text-[10px] text-muted-foreground">
+                                {user.hd_plagiarism.uploads_used}/
+                                {user.hd_plagiarism.max_uploads >= 10000 ? "∞" : user.hd_plagiarism.max_uploads} uploads · max{" "}
+                                {user.hd_plagiarism.max_check_pages}p/check
+                              </p>
+                              {user.hd_plagiarism.recent_checks[0] ? (
+                                <p
+                                  className="truncate max-w-[180px] text-[10px] text-foreground/80"
+                                  title={user.hd_plagiarism.recent_checks[0].title}
+                                >
+                                  Last: {user.hd_plagiarism.recent_checks[0].title}
+                                  {typeof user.hd_plagiarism.recent_checks[0].similarity_score === "number"
+                                    ? ` (${user.hd_plagiarism.recent_checks[0].similarity_score}% sim)`
+                                    : ""}
+                                </p>
+                              ) : (
+                                <p className="text-[10px] text-muted-foreground">No checks yet</p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Badge variant={user.role === "admin" ? "default" : "secondary"}>{user.role}</Badge>
@@ -1087,6 +1156,116 @@ export default function AdminPage() {
             </Button>
           </div>
         </div>
+      </Dialog>
+
+      {/* HD Plagiarism Per-User Credentials & History Dialog */}
+      <Dialog
+        open={Boolean(hdUserTarget)}
+        onClose={() => setHdUserTarget(null)}
+        title={`HD Plagiarism Credentials: ${hdUserTarget?.name || ""}`}
+        description={hdUserTarget?.email || ""}
+      >
+        {hdUserTarget?.hd_plagiarism ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-lg border bg-muted/30 p-2.5">
+                <p className="text-[10px] font-medium uppercase text-muted-foreground">Plan / Cap</p>
+                <p className="mt-0.5 text-sm font-semibold capitalize">{hdUserTarget.tier}</p>
+                <p className="text-[10px] text-muted-foreground">
+                  Max {hdUserTarget.hd_plagiarism.max_check_pages}p / check
+                </p>
+              </div>
+              <div className="rounded-lg border bg-muted/30 p-2.5">
+                <p className="text-[10px] font-medium uppercase text-muted-foreground">Uploads (Month)</p>
+                <p className="mt-0.5 text-sm font-semibold">
+                  {hdUserTarget.hd_plagiarism.uploads_used} /{" "}
+                  {hdUserTarget.hd_plagiarism.max_uploads >= 10000 ? "∞" : hdUserTarget.hd_plagiarism.max_uploads}
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {hdUserTarget.hd_plagiarism.max_uploads >= 10000
+                    ? "Unlimited"
+                    : `${hdUserTarget.hd_plagiarism.uploads_remaining} left`}
+                </p>
+              </div>
+              <div className="rounded-lg border bg-muted/30 p-2.5">
+                <p className="text-[10px] font-medium uppercase text-muted-foreground">Checks</p>
+                <p className="mt-0.5 text-sm font-semibold">
+                  {hdUserTarget.hd_plagiarism.checks_this_month} month
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {hdUserTarget.hd_plagiarism.checks_total} all-time
+                </p>
+              </div>
+              <div className="rounded-lg border bg-muted/30 p-2.5">
+                <p className="text-[10px] font-medium uppercase text-muted-foreground">Checked (Month)</p>
+                <p className="mt-0.5 text-sm font-semibold">
+                  {hdUserTarget.hd_plagiarism.pages_checked_this_month} pages
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {hdUserTarget.hd_plagiarism.words_checked_this_month.toLocaleString()} words
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Recent HD Plagiarism Checks
+              </p>
+              {hdUserTarget.hd_plagiarism.recent_checks.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No HD Plagiarism checks recorded for this user yet.
+                </p>
+              ) : (
+                <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1">
+                  {hdUserTarget.hd_plagiarism.recent_checks.map((chk, idx) => (
+                    <div
+                      key={`${chk.title}-${idx}`}
+                      className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{chk.title}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {chk.pages} page(s) · {chk.words.toLocaleString()} words
+                          {chk.created_at ? ` · ${formatDateTime(chk.created_at)}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {typeof chk.similarity_score === "number" ? (
+                          <Badge variant={chk.similarity_score <= 10 ? "success" : "warning"}>
+                            {chk.similarity_score}% Sim
+                          </Badge>
+                        ) : null}
+                        {typeof chk.ai_score === "number" ? (
+                          <Badge variant={chk.ai_score <= 15 ? "success" : "destructive"}>
+                            {chk.ai_score}% AI
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t pt-3">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const target = hdUserTarget;
+                  setHdUserTarget(null);
+                  openPlanModal(target);
+                }}
+              >
+                <CreditCard className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                Adjust Quota / Plan
+              </Button>
+              <Button size="sm" onClick={() => setHdUserTarget(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

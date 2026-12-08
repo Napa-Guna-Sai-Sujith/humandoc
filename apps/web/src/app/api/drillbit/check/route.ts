@@ -73,7 +73,10 @@ export async function POST(req: Request) {
     });
     report.pageCount = docPages;
 
-    await recordDrillbitUsage(session.user.id, docPages, words, title || "Untitled Document");
+    await recordDrillbitUsage(session.user.id, docPages, words, title || "Untitled Document", {
+      similarityScore: report.similarityScore,
+      aiScore: report.aiScore,
+    });
     const updatedQuota = await getUserQuota(session.user.id, session.user.role);
 
     return NextResponse.json({ ok: true, report, quota: updatedQuota });

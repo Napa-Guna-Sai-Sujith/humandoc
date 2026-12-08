@@ -75,6 +75,7 @@ export async function recordDrillbitUsage(
   pages: number,
   words: number,
   title: string,
+  scores?: { similarityScore?: number; aiScore?: number },
 ): Promise<void> {
   const period = new Date().toISOString().slice(0, 7);
   const updated = await query<{ id: string }>(
@@ -97,6 +98,15 @@ export async function recordDrillbitUsage(
   await query(
     `INSERT INTO audit_logs (id, user_id, action, meta, created_at)
      VALUES (gen_random_uuid(), $1, 'drillbit.checked', $2, NOW())`,
-    [userId, JSON.stringify({ title: title.slice(0, 120), pages, words })],
+    [
+      userId,
+      JSON.stringify({
+        title: title.slice(0, 120),
+        pages,
+        words,
+        ...(scores?.similarityScore !== undefined ? { similarityScore: scores.similarityScore } : {}),
+        ...(scores?.aiScore !== undefined ? { aiScore: scores.aiScore } : {}),
+      }),
+    ],
   );
 }
